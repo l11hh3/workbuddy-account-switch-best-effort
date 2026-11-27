@@ -10,6 +10,7 @@
 import ctypes
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -73,9 +74,35 @@ def log(text):
         pass
 
 
+def _python_console():
+    exe = sys.executable or ""
+    if exe.lower().endswith("pythonw.exe"):
+        cand = exe[:-len("pythonw.exe")] + "python.exe"
+        if os.path.exists(cand):
+            return cand
+    return exe
+
+
 def run_switch(args):
-    """优先在本进程里直接调 switch，避免 pythonw 起子进程这条路的各种坑；
-    真出问题再回退到独立进程。"""
+    """先按 CMD 里那条路走（python.exe 起子进程，和 WorkBuddy切换账号.cmd 完全一致），
+    只有它失败才改成进程内调用。用户验证过 CMD 这条路是通的，所以把它放第一位。"""
+    kw = {}
+    if os.name == "nt":
+        kw["creationflags"] = CREATE_NO_WINDOW
+    out, rc = "", -1
+    try:
+        p = subprocess.run([_python_console(), SWITCH] + args,
+                           capture_output=True, text=True, timeout=300, **kw)
+        out = (p.stdout or "").strip()
+        if p.stderr.strip():
+            out += "\n" + p.stderr.strip()
+        rc = p.returncode
+        if out or rc == 0:
+            return out, rc
+        log("子进程没输出（rc=%s），改走进程内" % rc)
+    except Exception as e:
+        log("子进程调用异常：%s" % e)
+
     try:
         import contextlib
         import importlib
@@ -83,32 +110,22 @@ def run_switch(args):
 
         sys.path.insert(0, HERE)
         sw = importlib.import_module("switch")
-        importlib.reload(sw)          # 始终用磁盘上的最新代码
-
+        importlib.reload(sw)
         argv_backup = sys.argv[:]
         buf = io.StringIO()
-        rc = 0
+        rc2 = 0
         try:
             sys.argv = ["switch.py"] + list(args)
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
                 sw.main()
         except SystemExit as e:
-            rc = int(e.code or 0)
+            rc2 = int(e.code or 0)
         finally:
             sys.argv = argv_backup
-        return buf.getvalue().strip(), rc
+        return buf.getvalue().strip() or out, rc2
     except Exception as e:
-        log("进程内调用失败，回退子进程：%s" % e)
-
-    kw = {}
-    if os.name == "nt":
-        kw["creationflags"] = CREATE_NO_WINDOW
-    p = subprocess.run([sys.executable, SWITCH] + args,
-                       capture_output=True, text=True, timeout=300, **kw)
-    out = (p.stdout or "").strip()
-    if p.stderr.strip():
-        out += "\n" + p.stderr.strip()
-    return out, p.returncode
+        log("进程内调用也失败：%s" % e)
+        return out or ("调用失败：%s" % e), rc
 
 
 def get_status():
@@ -188,6 +205,13 @@ class Panel(tk.Tk):
         log("启动 v3  pid=%s  py=%s  当前=%s" % (
             os.getpid(), os.path.basename(sys.executable), self.lbl_cur.cget("text")))
 
+        # 诊断用：任何一次点击都留痕，便于判断"点了没反应"是没收到点击还是逻辑没跑
+        self.bind_all("<Button-1>", lambda e: log("窗口点击 -> %s" % e.widget.winfo_class()),
+                      add="+")
+
+        self._q = queue.Queue()
+        self.after(120, self._poll_queue)
+
     def say(self, text, error=False):
         self.hint.config(text=text, fg="#b91c1c" if error else MUTED)
 
@@ -206,15 +230,17 @@ class Panel(tk.Tk):
 
     def make_button(self, text, command):
         s = self.scale
-        b = tk.Label(self.btns, text=text, font=("Microsoft YaHei UI", 10, "bold"),
-                     bg=BLUE, fg="#ffffff", cursor="hand2",
-                     padx=int(10 * s), pady=int(8 * s))
+        # 用真正的 Button（而不是给 Label 绑事件）：原生控件自己处理点击，
+        # 不依赖事件绑定是否被其他地方解掉。
+        b = tk.Button(self.btns, text=text, command=command,
+                      font=("Microsoft YaHei UI", 10, "bold"),
+                      bg=BLUE, fg="#ffffff", activebackground=BLUE_DOWN,
+                      activeforeground="#ffffff", relief="flat", bd=0,
+                      highlightthickness=0, cursor="hand2",
+                      padx=int(10 * s), pady=int(8 * s))
         b.pack(fill="x", pady=(0, int(6 * s)))
-        b.bind("<Button-1>", lambda e: command())
         b.bind("<Enter>", lambda e: b.config(bg=BLUE_HOVER))
         b.bind("<Leave>", lambda e: b.config(bg=BLUE))
-        b.bind("<ButtonPress-1>", lambda e: b.config(bg=BLUE_DOWN))
-        b.bind("<ButtonRelease-1>", lambda e: b.config(bg=BLUE_HOVER))
         return b
 
     def refresh(self):
@@ -227,7 +253,10 @@ class Panel(tk.Tk):
 
         others = [a for a in st.get("apps", []) if a.get("uid") != cur]
         if not others:
-            self.say("还没有第二个账号。\n登录另一个账号后运行：python switch.py save")
+            if not cur and not st.get("apps"):
+                self.say("读不到账号状态（客户端可能正在重启）。\n稍等几秒再点一下。", error=True)
+            else:
+                self.say("还没有第二个账号。\n登录另一个账号后运行：python switch.py save")
             return
 
         for acct in others[:4]:
@@ -236,9 +265,10 @@ class Panel(tk.Tk):
         self.say("换号 1 秒内完成；客户端重启另需几秒。")
 
     def do_switch(self, acct):
+        log("点击：切到 %s" % acct["label"])
         for w in self.btns.winfo_children():
-            w.unbind("<Button-1>")
-            w.config(bg="#93b4f5", cursor="arrow", text="正在切到 %s ..." % acct["label"])
+            w.config(state="disabled", bg="#93b4f5", cursor="arrow",
+                     text="正在切到 %s ..." % acct["label"])
         self.say("正在关闭客户端、替换登录态 ...")
 
         def work():
@@ -247,9 +277,18 @@ class Panel(tk.Tk):
             except Exception as e:
                 out, rc = "调用 switch.py 失败：%s" % e, -1
             log("use %s rc=%s\n%s" % (acct["label"], rc, out))
-            self.after(0, lambda: self.done(out, rc))
+            self._q.put((out, rc))        # 交给主线程处理，不跨线程碰 Tk
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _poll_queue(self):
+        try:
+            while True:
+                out, rc = self._q.get_nowait()
+                self.done(out, rc)
+        except queue.Empty:
+            pass
+        self.after(120, self._poll_queue)
 
     def done(self, out, rc=0):
         tail = [l for l in out.splitlines() if l.strip()]

@@ -417,7 +417,31 @@ def cmd_rename(args):
     return 0
 
 
-def cmd_syncmem(_args):
+def cmd_syncmem(args):
+    if getattr(args, "check", False):
+        import hashlib
+        dirs = _profile_dirs()
+        if len(dirs) < 2:
+            say("这台机器上只有一个账号目录，没法比较。")
+            return 0
+        for name in MEM_FILES:
+            files = [os.path.join(d, name) for d in dirs
+                     if os.path.exists(os.path.join(d, name))]
+            if len(files) < 2:
+                say("%s：缺少文件，跳过" % name)
+                continue
+            rows = []
+            for p in files:
+                b = open(p, "rb").read()
+                rows.append((os.path.basename(os.path.dirname(p))[5:13],
+                             hashlib.md5(b).hexdigest()[:10], len(b),
+                             time.strftime("%H:%M:%S", time.localtime(os.path.getmtime(p)))))
+            same = len({r[1] for r in rows}) == 1
+            say("%s  %s" % (name, "一致 ✓" if same else "不一致 ✗"))
+            for uid, h, n, mt in rows:
+                say("    %s  md5=%s  %6d B  %s" % (uid, h, n, mt))
+        return 0
+
     n = sync_memory()
     if not n:
         say("两份记忆已经一致，不用同步。")
@@ -479,7 +503,9 @@ def cmd_use(args):
     # 客户端已退出，此时同步长期记忆不会被它回写覆盖
     if not getattr(args, "no_memory", False):
         try:
-            sync_memory(quiet=True)
+            n = sync_memory(quiet=True)
+            if n:
+                say("已同步长期记忆：%d 个文件" % n)
         except Exception as e:
             say("记忆同步跳过：%s" % e)
 
@@ -604,7 +630,9 @@ def main():
     p.add_argument("--dry", action="store_true")
     p.set_defaults(func=cmd_use, key=None)
 
-    sub.add_parser("syncmem", help="只同步长期记忆，不切号").set_defaults(func=cmd_syncmem)
+    p = sub.add_parser("syncmem", help="只同步长期记忆，不切号")
+    p.add_argument("--check", action="store_true", help="只比对，不写入")
+    p.set_defaults(func=cmd_syncmem)
 
     p = sub.add_parser("status", help="输出当前账号（--json 供程序调用）")
     p.add_argument("--json", action="store_true")

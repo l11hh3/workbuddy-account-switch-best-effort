@@ -63,6 +63,32 @@ def log(text):
 
 
 def run_switch(args):
+    """优先在本进程里直接调 switch，避免 pythonw 起子进程这条路的各种坑；
+    真出问题再回退到独立进程。"""
+    try:
+        import contextlib
+        import importlib
+        import io
+
+        sys.path.insert(0, HERE)
+        sw = importlib.import_module("switch")
+        importlib.reload(sw)          # 始终用磁盘上的最新代码
+
+        argv_backup = sys.argv[:]
+        buf = io.StringIO()
+        rc = 0
+        try:
+            sys.argv = ["switch.py"] + list(args)
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                sw.main()
+        except SystemExit as e:
+            rc = int(e.code or 0)
+        finally:
+            sys.argv = argv_backup
+        return buf.getvalue().strip(), rc
+    except Exception as e:
+        log("进程内调用失败，回退子进程：%s" % e)
+
     kw = {}
     if os.name == "nt":
         kw["creationflags"] = CREATE_NO_WINDOW
@@ -147,6 +173,9 @@ class Panel(tk.Tk):
         close.bind("<Leave>", lambda e: close.config(fg=MUTED))
 
         self.refresh()
+
+        log("启动 v3  pid=%s  py=%s  当前=%s" % (
+            os.getpid(), os.path.basename(sys.executable), self.lbl_cur.cget("text")))
 
     def say(self, text, error=False):
         self.hint.config(text=text, fg="#b91c1c" if error else MUTED)

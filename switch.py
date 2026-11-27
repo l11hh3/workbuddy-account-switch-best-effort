@@ -269,6 +269,65 @@ def dump_owner_map():
         pass
 
 
+# ---------------------------------------------------------------- 长期记忆
+MEM_FILES = ("MEMORY.md", "USER.md")
+
+
+def _profile_dirs():
+    base = os.path.join(HOME, ".workbuddy")
+    return sorted(glob.glob(os.path.join(base, "user-*-personal")))
+
+
+def _backup_memory(path):
+    d = os.path.join(STORE, "memory-backup")
+    os.makedirs(d, exist_ok=True)
+    name = os.path.basename(os.path.dirname(path))[5:13] + "-" + os.path.basename(path)
+    dst = os.path.join(d, "%s-%s" % (name, time.strftime("%Y%m%d-%H%M%S")))
+    shutil.copy2(path, dst)
+    olds = sorted(glob.glob(os.path.join(d, "*")))
+    for p in olds[:-6]:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def sync_memory(quiet=False):
+    """把最新写入的那份 MEMORY/USER 复制给同一台机器上的其他账号目录。
+
+    只在这台机器上按账号隔离的目录之间同步，不联网、不碰云端记忆。
+    """
+    dirs = _profile_dirs()
+    if len(dirs) < 2:
+        return 0
+    changed = 0
+    for name in MEM_FILES:
+        have = [os.path.join(d, name) for d in dirs if os.path.exists(os.path.join(d, name))]
+        if len(have) < 2:
+            continue
+        have.sort(key=os.path.getmtime, reverse=True)
+        src = have[0]
+        try:
+            with open(src, "r", encoding="utf-8") as f:
+                src_text = f.read()
+        except OSError:
+            continue
+        for dst in have[1:]:
+            try:
+                with open(dst, "r", encoding="utf-8") as f:
+                    if f.read() == src_text:
+                        continue
+                _backup_memory(dst)
+                shutil.copy2(src, dst)
+                changed += 1
+                if not quiet:
+                    say("记忆已同步：%s（%d 行）" % (name, src_text.count("\n") + 1))
+            except OSError as e:
+                if not quiet:
+                    say("同步 %s 失败：%s" % (name, e))
+    return changed
+
+
 # ---------------------------------------------------------------- 命令
 def cmd_list(_):
     cur = read_uid(LIVE) if os.path.exists(LIVE) else None
@@ -309,6 +368,13 @@ def cmd_rename(args):
     labs[args.uid] = args.name
     save_labels(labs)
     say("已把 %s… 命名为「%s」" % (args.uid[:8], args.name))
+    return 0
+
+
+def cmd_syncmem(_args):
+    n = sync_memory()
+    if not n:
+        say("两份记忆已经一致，不用同步。")
     return 0
 
 
@@ -355,6 +421,13 @@ def cmd_use(args):
 
     # 正在用的这份也存一份，免得切过去回不来
     shutil.copy2(LIVE, os.path.join(STORE, cur + ".info"))
+
+    # 客户端已退出，此时同步长期记忆不会被它回写覆盖
+    if not getattr(args, "no_memory", False):
+        try:
+            sync_memory(quiet=True)
+        except Exception as e:
+            say("记忆同步跳过：%s" % e)
 
     bak = backup_db()
     dump_owner_map()
@@ -435,7 +508,10 @@ def main():
     p = sub.add_parser("use", help="切换到某个账号（填名字或 uid 前几位）")
     p.add_argument("key")
     p.add_argument("--no-sync", action="store_true", help="不改签会话，保持两个号各自的历史")
+    p.add_argument("--no-memory", action="store_true", help="不同步长期记忆（MEMORY.md / USER.md）")
     p.set_defaults(func=cmd_use)
+
+    sub.add_parser("syncmem", help="只同步长期记忆，不切号").set_defaults(func=cmd_syncmem)
 
     p = sub.add_parser("status", help="输出当前账号（--json 供程序调用）")
     p.add_argument("--json", action="store_true")

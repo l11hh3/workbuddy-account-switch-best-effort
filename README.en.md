@@ -103,6 +103,16 @@ Enabled by default. On switch, local conversations are re-assigned to the target
 - Only rows with `transport='local'` are touched; cloud-synced sessions are left alone
 - The database is backed up before every switch, and old backups are pruned after success, so disk usage stays flat
 
+## Sharing long-term memory (optional)
+
+WorkBuddy keeps `MEMORY.md` / `USER.md` per account, so after switching you read the other account's copy.
+On every switch the tool copies the **newer** file to the other account directory on the same machine.
+
+- Local files only (`%USERPROFILE%\.workbuddy\user-*-personal\`); nothing is uploaded, cloud memory is untouched
+- The file being overwritten is backed up to `account-switch\memory-backup\` (last 6 kept)
+- Opt out: `python switch.py use Work --no-memory`
+- Run it alone: `python switch.py syncmem`
+
 ## Safety and risks
 
 **What it does for you**

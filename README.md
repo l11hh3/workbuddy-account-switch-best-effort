@@ -107,6 +107,16 @@ python switch.py clean           :: 清理数据库备份（默认保留最近�
 - 它只改 `sessions` 表里 `transport='local'` 的行，云端会话不动
 - 每次切换前会先把 `workbuddy.db` 备份一份，成功后再把旧的清掉，磁盘占用恒定
 
+## 长期记忆共用（可选）
+
+WorkBuddy 的 `MEMORY.md` / `USER.md` 是按账号存放的，切号后会读到另一个账号那一份。
+切换时工具会把**较新的那份**复制给同机的其他账号目录，两边看到的记忆就一致了。
+
+- 只同步本机 `%USERPROFILE%\.workbuddy\user-*-personal\` 下的文件，不联网、不碰云端记忆
+- 覆盖前会备份到 `account-switch\memory-backup\`（保留最近 6 份）
+- 不想同步：`python switch.py use 工作号 --no-memory`
+- 单独跑一次：`python switch.py syncmem`
+
 ## 安全与风险
 
 **它做了什么保护**

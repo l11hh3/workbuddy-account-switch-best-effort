@@ -79,7 +79,7 @@ From now on, the panel's buttons switch between accounts **without any SMS code*
 
 A small window showing the active account with one button per other account.
 
-- Auto-start: `python switch.py startup on` (turn off with `off`, or remove `HKCU\...\Run\WorkBuddyAccountPanel`)
+- Auto-start: `python switch.py startup on` (drops a `WorkBuddyPanel.vbs` into the Startup folder — launches on login with no console flash; turn off with `off`)
 - Close the window any time; nothing else is affected
 
 ### Command line

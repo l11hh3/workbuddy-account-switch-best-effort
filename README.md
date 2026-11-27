@@ -83,7 +83,7 @@ pythonw panel.py
 
 一个小窗口，显示当前账号，下面是其他账号的切换按钮。
 
-- 开机自启：`python switch.py startup on`（取消用 `off`，或删掉注册表 `HKCU\...\Run\WorkBuddyAccountPanel`）
+- 开机自启：`python switch.py startup on`（写一个 `WorkBuddyPanel.vbs` 到启动文件夹，开机自动拉起，无黑框闪烁；取消用 `off`）
 - 不想看了直接关窗口，不影响任何东西
 
 ### 命令行

@@ -13,11 +13,22 @@ import os
 import subprocess
 import sys
 import threading
-import tkinter as tk
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SWITCH = os.path.join(HERE, "switch.py")
 LOG_DIR = os.path.join(os.path.expanduser("~"), ".workbuddy", "account-switch")
+
+# 最早的一行日志：证明脚本被执行过（哪怕后面 tkinter 起不来）
+try:
+    os.makedirs(LOG_DIR, exist_ok=True)
+    with open(os.path.join(LOG_DIR, "panel.log"), "a", encoding="utf-8") as _f:
+        _f.write("%s  boot  pid=%s  cwd=%s\n" % (
+            time.strftime("%m-%d %H:%M:%S"), os.getpid(), os.getcwd()))
+except Exception:
+    pass
+
+import tkinter as tk
 CREATE_NO_WINDOW = 0x08000000
 
 INK = "#111827"
@@ -256,4 +267,11 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except Exception:
+        import traceback
+        log("崩溃：\n" + traceback.format_exc())
+        raise

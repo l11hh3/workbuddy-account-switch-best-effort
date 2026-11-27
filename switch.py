@@ -521,26 +521,58 @@ def cmd_clean(args):
     return 0
 
 
+def _pythonw_path():
+    pyw = sys.executable or ""
+    if pyw.lower().endswith("python.exe"):
+        cand = pyw[:-len("python.exe")] + "pythonw.exe"
+        if os.path.exists(cand):
+            return cand
+    return pyw
+
+
+def _startup_dir():
+    appdata = os.environ.get("APPDATA") or os.path.join(HOME, "AppData", "Roaming")
+    return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup")
+
+
+def _vbs_path():
+    # 文件名保持纯 ASCII：中文文件名在这台机器上写入启动文件夹会被拒
+    return os.path.join(_startup_dir(), "WorkBuddyPanel.vbs")
+
+
+def _write_vbs(panel):
+    os.makedirs(_startup_dir(), exist_ok=True)
+    body = ('Set s = CreateObject("WScript.Shell")\r\n'
+            's.Run """%s"" ""%s""", 0, False\r\n' % (_pythonw_path(), panel))
+    # 纯 ASCII 无 BOM：带 BOM 的 VBS 在某些系统上会报“无效字符”
+    with open(_vbs_path(), "w", encoding="ascii", newline="") as f:
+        f.write(body)
+
+
 def cmd_startup(args):
+    """开机自启用「启动文件夹 + VBS」而不是注册表 Run：
+    VBS 能让 pythonw 完全不闪黑框，启动文件夹由资源管理器拉起，比 Run 键稳。"""
+    panel = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel.py")
     try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
-            if args.on:
-                pyw = sys.executable
-                if pyw.lower().endswith("python.exe"):
-                    cand = pyw[:-len("python.exe")] + "pythonw.exe"
-                    if os.path.exists(cand):
-                        pyw = cand
-                panel = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel.py")
-                winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ,
-                                  '"%s" "%s"' % (pyw, panel))
-                say("已设置开机自启。")
-            else:
-                try:
-                    winreg.DeleteValue(k, RUN_NAME)
-                except FileNotFoundError:
-                    pass
-                say("已取消开机自启。")
+        if args.on:
+            _write_vbs(panel)
+            say("已设置开机自启（启动文件夹）。")
+        else:
+            p = _vbs_path()
+            if os.path.exists(p):
+                os.remove(p)
+            say("已取消开机自启。")
+
+        # 顺手清掉旧版本写在注册表 Run 里的项，避免两个都启动
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.DeleteValue(k, RUN_NAME)
+                say("已清理旧的注册表自启项。")
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
         return 0
     except Exception as e:
         say("修改开机自启失败：%s" % e)

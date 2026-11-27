@@ -1,5 +1,10 @@
 # WorkBuddy 账号切换器
 
+![License](https://img.shields.io/badge/license-MIT-blue)
+![Platform](https://img.shields.io/badge/platform-Windows-0078d4)
+![Python](https://img.shields.io/badge/python-3.9%2B-3776ab)
+![Deps](https://img.shields.io/badge/dependencies-none-brightgreen)
+
 > 在两个 WorkBuddy 账号之间一键切换，不用每次退出登录、重发验证码。
 > 不注入进程、不改安装包、不占调试端口——只换一份本地登录态文件。
 
@@ -39,11 +44,11 @@ WorkBuddy 把登录信息写在本地一个文件里：
 要求：Windows 10 / 11，已安装 WorkBuddy 桌面端，Python 3.9+（勾了 Add to PATH）。
 
 ```bat
-git clone https://github.com/<your-name>/workbuddy-account-switch.git
+git clone https://github.com/l11hh3/workbuddy-account-switch.git
 cd workbuddy-account-switch
 ```
 
-没有 git 就点页面右上角 **Code → Download ZIP** 解压，效果一样。
+没有 git 就下 [最新 Release](https://github.com/l11hh3/workbuddy-account-switch/releases/latest) 的 zip 解压，效果一样。
 
 ## 首次使用（每个账号一次）
 

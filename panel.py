@@ -17,6 +17,7 @@ import tkinter as tk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SWITCH = os.path.join(HERE, "switch.py")
+LOG_DIR = os.path.join(os.path.expanduser("~"), ".workbuddy", "account-switch")
 CREATE_NO_WINDOW = 0x08000000
 
 INK = "#111827"
@@ -48,6 +49,19 @@ def system_dpi():
         return 96
 
 
+def log(text):
+    try:
+        p = os.path.join(LOG_DIR, "panel.log")
+        os.makedirs(LOG_DIR, exist_ok=True)
+        if os.path.exists(p) and os.path.getsize(p) > 200 * 1024:
+            os.replace(p, p + ".1")
+        import time as _t
+        with open(p, "a", encoding="utf-8") as f:
+            f.write("%s  %s\n" % (_t.strftime("%m-%d %H:%M:%S"), text))
+    except Exception:
+        pass
+
+
 def run_switch(args):
     kw = {}
     if os.name == "nt":
@@ -57,15 +71,16 @@ def run_switch(args):
     out = (p.stdout or "").strip()
     if p.stderr.strip():
         out += "\n" + p.stderr.strip()
-    return out
+    return out, p.returncode
 
 
 def get_status():
     try:
-        out = run_switch(["status", "--json"])
+        out, _rc = run_switch(["status", "--json"])
         line = [l for l in out.splitlines() if l.strip().startswith("{")][-1]
         return json.loads(line)
-    except Exception:
+    except Exception as e:
+        log("status 失败：%s" % e)
         return {"current": "", "label": "未登录", "apps": []}
 
 
@@ -116,6 +131,14 @@ class Panel(tk.Tk):
         bottom.pack(fill="x")
         tk.Label(bottom, text="点一下切换，随时可关", font=("Microsoft YaHei UI", 9),
                  bg=BG, fg=MUTED).pack(side="left")
+
+        logs = tk.Label(bottom, text="日志", font=("Microsoft YaHei UI", 9),
+                        bg=BG, fg=MUTED, cursor="hand2")
+        logs.pack(side="right", padx=(0, int(10 * s)))
+        logs.bind("<Button-1>", lambda e: self.open_log())
+        logs.bind("<Enter>", lambda e: logs.config(fg=INK))
+        logs.bind("<Leave>", lambda e: logs.config(fg=MUTED))
+
         close = tk.Label(bottom, text="关闭", font=("Microsoft YaHei UI", 9),
                          bg=BG, fg=MUTED, cursor="hand2")
         close.pack(side="right")
@@ -125,8 +148,21 @@ class Panel(tk.Tk):
 
         self.refresh()
 
-    def say(self, text):
-        self.hint.config(text=text)
+    def say(self, text, error=False):
+        self.hint.config(text=text, fg="#b91c1c" if error else MUTED)
+
+    def open_log(self):
+        p = os.path.join(LOG_DIR, "switch.log")
+        if not os.path.exists(p):
+            p2 = os.path.join(LOG_DIR, "panel.log")
+            p = p2 if os.path.exists(p2) else p
+        try:
+            if os.path.exists(p):
+                os.startfile(p)
+            else:
+                self.say("还没有日志（说明切号没真正执行到脚本）。", error=True)
+        except Exception as e:
+            self.say("打不开日志：%s" % e, error=True)
 
     def make_button(self, text, command):
         s = self.scale
@@ -166,14 +202,20 @@ class Panel(tk.Tk):
         self.say("正在关闭客户端、替换登录态 ...")
 
         def work():
-            out = run_switch(["use", acct["label"]])
-            self.after(0, lambda: self.done(out))
+            try:
+                out, rc = run_switch(["use", acct["label"]])
+            except Exception as e:
+                out, rc = "调用 switch.py 失败：%s" % e, -1
+            log("use %s rc=%s\n%s" % (acct["label"], rc, out))
+            self.after(0, lambda: self.done(out, rc))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def done(self, out):
+    def done(self, out, rc=0):
         tail = [l for l in out.splitlines() if l.strip()]
-        self.say("\n".join(tail[-2:]) if tail else "完成")
+        msg = "\n".join(tail[-3:]) if tail else "完成"
+        self.hint.config(fg="#b91c1c" if rc else MUTED)
+        self.say(msg)
         self.after(600, self.refresh)
 
 

@@ -50,6 +50,34 @@ def ensure_store():
 
 def say(msg):
     print(msg, flush=True)
+    try:
+        ensure_store()
+        p = os.path.join(STORE, "switch.log")
+        if os.path.exists(p) and os.path.getsize(p) > 200 * 1024:
+            os.replace(p, p + ".1")
+        with open(p, "a", encoding="utf-8") as f:
+            f.write("%s  %s\n" % (time.strftime("%H:%M:%S"), msg))
+    except Exception:
+        pass
+
+
+SKELETON = os.path.join(HOME, ".workbuddy", "storage", "skeleton", "account-snapshot.json")
+
+
+def learn_nickname():
+    """客户端把昵称写在 skeleton 里，顺手把它当成账号显示名。"""
+    try:
+        with open(SKELETON, "r", encoding="utf-8") as f:
+            primary = (json.load(f) or {}).get("primary") or {}
+        uid, nick = (primary.get("uid") or "").strip(), (primary.get("nickname") or "").strip()
+        if not uid or not nick:
+            return
+        labs = load_labels()
+        if labs.get(uid) != nick:
+            labs[uid] = nick
+            save_labels(labs)
+    except Exception:
+        pass
 
 
 def load_labels():
@@ -130,7 +158,9 @@ def app_running(exe_name="WorkBuddy.exe"):
 def kill_app(exe_name="WorkBuddy.exe", timeout=8.0):
     pids = app_pids(exe_name)
     if not pids:
+        say("客户端没在运行，直接换文件。")
         return True
+    say("关闭客户端（%d 个进程）..." % len(pids))
     k = ctypes.windll.kernel32
     for pid in pids:
         h = k.OpenProcess(0x0001, False, pid)      # PROCESS_TERMINATE
@@ -142,6 +172,20 @@ def kill_app(exe_name="WorkBuddy.exe", timeout=8.0):
         if not app_pids(exe_name):
             return True
         time.sleep(0.05)
+
+    # TerminateProcess 被拒时（权限/保护进程）换一种机制再试一次
+    say("直接结束没成功，改用 taskkill 再试 ...")
+    try:
+        subprocess.run(["taskkill", "/F", "/T", "/IM", exe_name],
+                       capture_output=True, timeout=20,
+                       creationflags=0x08000000)
+    except Exception as e:
+        say("taskkill 失败：%s" % e)
+    t0 = time.time()
+    while time.time() - t0 < 4:
+        if not app_pids(exe_name):
+            return True
+        time.sleep(0.1)
     return not app_pids(exe_name)
 
 
@@ -358,6 +402,8 @@ def cmd_save(args):
         labs = load_labels()
         labs[uid] = args.name
         save_labels(labs)
+    else:
+        learn_nickname()
     say("已保存：%s（uid %s…）" % (label(uid), uid[:8]))
     say("现有账号：%s" % "、".join(s["label"] for s in snapshots()))
     return 0
@@ -379,6 +425,7 @@ def cmd_syncmem(_args):
 
 
 def cmd_status(args):
+    learn_nickname()
     cur = read_uid(LIVE) if os.path.exists(LIVE) else ""
     if args.json:
         print(json.dumps({"current": cur, "label": label(cur),
@@ -439,12 +486,12 @@ def cmd_use(args):
     bak = backup_db()
     dump_owner_map()
 
-    for _ in range(25):
+    for _ in range(60):
         try:
             shutil.copy2(target["path"], LIVE)
             break
         except PermissionError:
-            time.sleep(0.08)
+            time.sleep(0.1)
     else:
         say("写登录态失败：文件被占用。")
         return 5

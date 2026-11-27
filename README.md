@@ -91,6 +91,8 @@ pythonw panel.py
 ```bat
 python switch.py list            :: 看有哪些账号
 python switch.py use 工作号       :: 切到「工作号」（也可以填 uid 前几位）
+python switch.py toggle          :: 切到另一个账号（两个号时最快）
+python switch.py use 工作号 --dry :: 演练，只打印会发生什么，不动文件
 python switch.py use 工作号 --no-sync   :: 切换但不合并「最近项目」
 python switch.py status --json   :: 给脚本调用
 python switch.py rename <uid> 小号 :: 改名

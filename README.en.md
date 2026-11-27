@@ -87,6 +87,8 @@ A small window showing the active account with one button per other account.
 ```bat
 python switch.py list                  :: list saved accounts
 python switch.py use Work              :: switch to "Work" (a uid prefix works too)
+python switch.py toggle                :: switch to the other account (fastest with two)
+python switch.py use Work --dry        :: dry run, prints what would happen
 python switch.py use Work --no-sync    :: switch without merging the Recent list
 python switch.py status --json         :: machine-readable state
 python switch.py rename <uid> Backup   :: rename an account

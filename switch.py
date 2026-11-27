@@ -396,12 +396,16 @@ def cmd_use(args):
         return 1
 
     snaps = snapshots()
-    key = args.key.strip().lower()
-    hit = [s for s in snaps if s["uid"].lower().startswith(key)
-           or s["label"].lower() == key]
+    key = (args.key or "").strip().lower()
+    if key:
+        hit = [s for s in snaps if s["uid"].lower().startswith(key)
+               or s["label"].lower() == key]
+    else:
+        # 没给名字就是"切到另一个"：两账号时等价于以前的一键切换
+        hit = [s for s in snaps if s["uid"] != cur]
     if not hit:
-        say("没有叫「%s」的账号。现有：%s" %
-            (args.key, "、".join(s["label"] for s in snaps) or "（无）"))
+        say("没有可切换的账号。现有：%s" % ("、".join(s["label"] for s in snaps) or "（无）"))
+        say("先用官方方式登录另一个账号，再运行：python switch.py save --name 名字")
         return 2
     target = hit[0]
     if target["uid"] == cur:
@@ -415,6 +419,9 @@ def cmd_use(args):
 
     t0 = time.time()
     say("切换：%s → %s" % (label(cur), target["label"]))
+    if getattr(args, "dry", False):
+        say("[演练] 不会关闭客户端、不改任何文件。")
+        return 0
     if app_running() and not kill_app():
         say("客户端关不掉，先手动退出（含托盘）再试。")
         return 4
@@ -506,10 +513,17 @@ def main():
     p.set_defaults(func=cmd_save)
 
     p = sub.add_parser("use", help="切换到某个账号（填名字或 uid 前几位）")
-    p.add_argument("key")
+    p.add_argument("key", nargs="?", help="账号名或 uid 前几位；不填则切到另一个账号")
     p.add_argument("--no-sync", action="store_true", help="不改签会话，保持两个号各自的历史")
     p.add_argument("--no-memory", action="store_true", help="不同步长期记忆（MEMORY.md / USER.md）")
+    p.add_argument("--dry", action="store_true", help="只演练，不关客户端不改文件")
     p.set_defaults(func=cmd_use)
+
+    p = sub.add_parser("toggle", help="切到另一个账号（use 的简写，兼容旧入口）")
+    p.add_argument("--no-sync", action="store_true")
+    p.add_argument("--no-memory", action="store_true")
+    p.add_argument("--dry", action="store_true")
+    p.set_defaults(func=cmd_use, key=None)
 
     sub.add_parser("syncmem", help="只同步长期记忆，不切号").set_defaults(func=cmd_syncmem)
 

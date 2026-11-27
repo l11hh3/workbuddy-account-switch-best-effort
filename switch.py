@@ -39,7 +39,7 @@ APP_CANDIDATES = [
     r"C:\Program Files\WorkBuddy\WorkBuddy.exe",
     r"C:\Program Files (x86)\WorkBuddy\WorkBuddy.exe",
     r"D:\Program Files\WorkBuddy\WorkBuddy.exe",
-    r"E:\software02\WorkBuddy\WorkBuddy.exe",
+    r"D:\Apps\WorkBuddy\WorkBuddy.exe",
 ]
 
 
